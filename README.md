@@ -4,6 +4,7 @@
 
 info : https://klipper.discourse.group/t/independent-bed-mesh-compensation-for-dual-nozzle-with-separate-z-axis/26115/2
 
+
 ## Proof of concept: `dual_head_mesh` – mesh compensation for an IDEX second head with its own Z axis
 
 > **Note:** This module was written with the help of AI (Claude by Anthropic), based on my machine description and the current Klipper source code. I have not reviewed the code in detail yet, and it has not been tested on real hardware. Code review and feedback are very welcome.
@@ -26,6 +27,7 @@ so both nozzles keep the same distance to the bed in COPY and MIRROR mode.
 - The X position of the right head is read directly from the dual carriage (`COPY` and `MIRROR`). In PRIMARY/single-head mode the correction is 0 because `bed_mesh` already handles the active head.
 - Moves are split every `move_check_distance` (default 5 mm), and a new segment is emitted when dZ changes by more than `split_delta_z` (default 0.01 mm).
 - Respects `bed_mesh` fade, and limits the correction to `max_adjust` (default 1 mm) as a safety clamp.
+- Warns (once per mesh) when the right head leaves the probed mesh area, because outside the mesh Klipper only repeats the edge values and dZ would be wrong.
 - `DUAL_HEAD_MESH [MODE=AUTO|FIXED|OFF] [OFFSET_X=] [OFFSET_Y=]` reports and changes the state at runtime. `FIXED` mode is for two heads on one carriage with a fixed spacing.
 
 **Status:** tested only in a simulation with a mocked, tilted mesh (copy and mirror gave the expected dZ). Not yet tested on real hardware.
@@ -46,6 +48,7 @@ so both nozzles keep the same distance to the bed in COPY and MIRROR mode.
    #split_delta_z: 0.01
    #move_check_distance: 5
    #max_adjust: 1.0
+   #mesh_tolerance: 2
    ```
 
 4. Add the macros from the example config (`HOME_Z2`, `MODE_LEFT`, `MODE_RIGHT`, `MODE_COPY`, `MODE_MIRROR`).
@@ -56,13 +59,25 @@ Notes:
 - Set `LIMIT_VELOCITY` / `LIMIT_ACCEL` on the U axis high enough (e.g. 20 mm/s, 500 mm/s²), otherwise fast XY moves get slowed down by the U axis.
 - If `[skew_correction]` is used, place `[bed_mesh]` above it in `printer.cfg`.
 
+### Adaptive mesh
+
+`BED_MESH_CALIBRATE ADAPTIVE=1` only probes the area of the sliced objects. In COPY/MIRROR mode that is the left-head (T0) zone only, so the right head would print outside the mesh.
+
+The example config contains a `DUAL_ADAPTIVE_MESH` macro that probes one rectangle covering the objects under **both** heads:
+
+- `DUAL_ADAPTIVE_MESH MODE=COPY SPACING=500` – object area + the same area shifted by SPACING
+- `DUAL_ADAPTIVE_MESH MODE=MIRROR` – object area + its mirror around the bed centre
+- `DUAL_ADAPTIVE_MESH MODE=SINGLE` – normal `ADAPTIVE=1`
+
+It reads the object polygons from `[exclude_object]` (enable "Label objects" in the slicer), adds a margin, clamps to `mesh_min`/`mesh_max`, and scales `probe_count` to the area. Requires `[exclude_object]` and `[respond]`. Note: in COPY mode the rectangle also covers the gap between the two zones, so on X the saving is small – it mainly saves probing in Y.
+
 ### Slicer (OrcaSlicer)
 
 The compensation itself needs no slicer settings – it runs entirely in Klipper and the slicer never uses the U axis. For COPY/MIRROR printing:
 
 - **OrcaSlicer 2.5+ IDEX parallel printing:** put the macro calls into the mode G-code (e.g. `MODE_COPY SPACING=500` / `MODE_MIRROR`). Leave the option that shifts the G-code for the other carriages **disabled** – Klipper repeats T0's moves itself.
 - **Zones must match the firmware:** the `SPACING` in `MODE_COPY` must match the zones configured in Orca. Place the model in the T0 (left head) zone only.
-- **Start G-code order:** `G28` → `HOME_Z2` → `BED_MESH_CALIBRATE` (or `BED_MESH_PROFILE LOAD=...`) → `G1 U0` → then the COPY/MIRROR mode.
+- **Start G-code order:** `G28` → `HOME_Z2` → `DUAL_ADAPTIVE_MESH MODE=...` (or full `BED_MESH_CALIBRATE` / `BED_MESH_PROFILE LOAD=...`) → `G1 U0` → then the COPY/MIRROR mode. Do **not** use plain `BED_MESH_CALIBRATE ADAPTIVE=1` for COPY/MIRROR.
 - **Do not clear the mesh:** the usual advice for Klipper COPY/MIRROR is `BED_MESH_CLEAR` before printing. With this module the mesh must stay active, otherwise there is nothing to compensate from.
 - **T0/T1 macros:** make sure they don't move the U axis or unregister it (`MANUAL_STEPPER ... GCODE_AXIS=`), otherwise the correction resets to 0.
 
