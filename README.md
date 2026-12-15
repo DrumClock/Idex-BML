@@ -1,1 +1,67 @@
 # Idex-BML
+
+## Proof of concept: `dual_head_mesh` – mesh compensation for an IDEX second head with its own Z axis
+
+> **Note:** This module was written with the help of AI (Claude by Anthropic), based on my machine description and the current Klipper source code. I have not reviewed the code in detail yet, and it has not been tested on real hardware. Code review and feedback are very welcome.
+
+The module does exactly what I asked about above: one mesh (probed with the sensor on the left head), the left head is compensated by the normal `[bed_mesh]`, and the right head's own Z axis continuously follows
+
+    dZ = Mesh(X2, Y2) - Mesh(X1, Y1)
+
+so both nozzles keep the same distance to the bed in COPY and MIRROR mode.
+
+**Machine assumptions**
+- IDEX on X (`[dual_carriage]`), both carriages on the same gantry.
+- Left head: fixed height on the X gantry (reference tool).
+- Right head: has its own Z stepper relative to the gantry.
+- Mesh probed once with the left-head probe.
+
+**How it works**
+- The right-head Z stepper is a `[manual_stepper z2]` registered as an extra G-code axis `U` (`MANUAL_STEPPER ... GCODE_AXIS=U`, needs a recent Klipper).
+- The module registers as a move transform in front of `bed_mesh` (same chaining mechanism as `skew_correction` / `z_thermal_adjust`).
+- The X position of the right head is read directly from the dual carriage (`COPY` and `MIRROR`). In PRIMARY/single-head mode the correction is 0 because `bed_mesh` already handles the active head.
+- Moves are split every `move_check_distance` (default 5 mm), and a new segment is emitted when dZ changes by more than `split_delta_z` (default 0.01 mm).
+- Respects `bed_mesh` fade, and limits the correction to `max_adjust` (default 1 mm) as a safety clamp.
+- `DUAL_HEAD_MESH [MODE=AUTO|FIXED|OFF] [OFFSET_X=] [OFFSET_Y=]` reports and changes the state at runtime. `FIXED` mode is for two heads on one carriage with a fixed spacing.
+
+**Status:** tested only in a simulation with a mocked, tilted mesh (copy and mirror gave the expected dZ). Not yet tested on real hardware.
+
+---
+
+### Installation
+
+1. Copy `dual_head_mesh.py` to `~/klipper/klippy/extras/`.
+2. Add a `[manual_stepper z2]` section for the right-head Z (see the example config).
+3. Add the module section:
+
+   ```ini
+   [dual_head_mesh]
+   gcode_axis: U
+   carriage: dual_carriage
+   mode: auto
+   #split_delta_z: 0.01
+   #move_check_distance: 5
+   #max_adjust: 1.0
+   ```
+
+4. Add the macros from the example config (`HOME_Z2`, `MODE_LEFT`, `MODE_RIGHT`, `MODE_COPY`, `MODE_MIRROR`).
+5. Restart Klipper: `sudo systemctl restart klipper`.
+
+Notes:
+- The manual stepper can only be homed while it is **not** registered as a G-code axis (see the `HOME_Z2` macro). After re-registering, the module resets its correction to 0.
+- Set `LIMIT_VELOCITY` / `LIMIT_ACCEL` on the U axis high enough (e.g. 20 mm/s, 500 mm/s²), otherwise fast XY moves get slowed down by the U axis.
+- If `[skew_correction]` is used, place `[bed_mesh]` above it in `printer.cfg`.
+
+### Testing procedure
+
+1. **Direction check:** home everything, run `HOME_Z2`, then `G1 U1`. The right nozzle must move **away** from the bed, the same as +Z. If it moves the other way, invert `dir_pin` of `[manual_stepper z2]`. A wrong direction doubles the error instead of correcting it.
+2. **Zero the nozzle heights:** at the bed centre, jog U until both nozzles touch the same paper or feeler gauge, then `G92 U0`.
+3. **Mesh:** `BED_MESH_CALIBRATE`, then `BED_MESH_OUTPUT` to see how big the differences are.
+4. **Dry run in COPY mode:** `MODE_COPY SPACING=500`, then move with no extrusion at Z0.2 to several points (corners, centre). At each point:
+   - run `DUAL_HEAD_MESH` and check that `current_adjust` matches Mesh(X+500,Y) − Mesh(X,Y) from the mesh output;
+   - check the gap under both nozzles with paper or a feeler gauge.
+5. **Dry run in MIRROR mode:** same as step 4 with `MODE_MIRROR`.
+6. **First-layer test:** print a single-layer square in each corner in COPY mode and compare the first layer of both heads. Compare with `DUAL_HEAD_MESH MODE=OFF` to see the difference.
+7. **Fade check (if `fade_end` is set):** above `fade_end`, `current_adjust` should go to 0.
+
+Files: `dual_head_mesh.py`, `dual_head_mesh_example.cfg` (attached / link).
