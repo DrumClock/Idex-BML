@@ -1,5 +1,10 @@
 # Idex-BML
 
+<img width="1179" height="812" alt="IMG_8023" src="https://github.com/user-attachments/assets/fab97376-86d5-4010-98bc-c94f8f565d7a" />
+
+info : https://klipper.discourse.group/t/independent-bed-mesh-compensation-for-dual-nozzle-with-separate-z-axis/26115/2
+
+
 ## Proof of concept: `dual_head_mesh` – mesh compensation for an IDEX second head with its own Z axis
 
 > **Note:** This module was written with the help of AI (Claude by Anthropic), based on my machine description and the current Klipper source code. I have not reviewed the code in detail yet, and it has not been tested on real hardware. Code review and feedback are very welcome.
