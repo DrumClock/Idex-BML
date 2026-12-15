@@ -4,7 +4,6 @@
 
 info : https://klipper.discourse.group/t/independent-bed-mesh-compensation-for-dual-nozzle-with-separate-z-axis/26115/2
 
-
 ## Proof of concept: `dual_head_mesh` – mesh compensation for an IDEX second head with its own Z axis
 
 > **Note:** This module was written with the help of AI (Claude by Anthropic), based on my machine description and the current Klipper source code. I have not reviewed the code in detail yet, and it has not been tested on real hardware. Code review and feedback are very welcome.
@@ -56,6 +55,18 @@ Notes:
 - The manual stepper can only be homed while it is **not** registered as a G-code axis (see the `HOME_Z2` macro). After re-registering, the module resets its correction to 0.
 - Set `LIMIT_VELOCITY` / `LIMIT_ACCEL` on the U axis high enough (e.g. 20 mm/s, 500 mm/s²), otherwise fast XY moves get slowed down by the U axis.
 - If `[skew_correction]` is used, place `[bed_mesh]` above it in `printer.cfg`.
+
+### Slicer (OrcaSlicer)
+
+The compensation itself needs no slicer settings – it runs entirely in Klipper and the slicer never uses the U axis. For COPY/MIRROR printing:
+
+- **OrcaSlicer 2.5+ IDEX parallel printing:** put the macro calls into the mode G-code (e.g. `MODE_COPY SPACING=500` / `MODE_MIRROR`). Leave the option that shifts the G-code for the other carriages **disabled** – Klipper repeats T0's moves itself.
+- **Zones must match the firmware:** the `SPACING` in `MODE_COPY` must match the zones configured in Orca. Place the model in the T0 (left head) zone only.
+- **Start G-code order:** `G28` → `HOME_Z2` → `BED_MESH_CALIBRATE` (or `BED_MESH_PROFILE LOAD=...`) → `G1 U0` → then the COPY/MIRROR mode.
+- **Do not clear the mesh:** the usual advice for Klipper COPY/MIRROR is `BED_MESH_CLEAR` before printing. With this module the mesh must stay active, otherwise there is nothing to compensate from.
+- **T0/T1 macros:** make sure they don't move the U axis or unregister it (`MANUAL_STEPPER ... GCODE_AXIS=`), otherwise the correction resets to 0.
+
+Other settings stay as for any Klipper printer (G-code flavor Klipper, relative E, etc.).
 
 ### Testing procedure
 
