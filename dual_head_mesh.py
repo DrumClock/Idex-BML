@@ -33,6 +33,9 @@ class DualHeadMesh:
         self.check_dist = config.getfloat('move_check_distance', 5.,
                                           minval=1.)
         self.max_adjust = config.getfloat('max_adjust', 1., above=0.)
+        # Tolerance (mm) for head 2 being outside of the probed mesh area
+        self.mesh_tolerance = config.getfloat('mesh_tolerance', 2., minval=0.)
+        self.warned_mesh = None
         # bed_mesh must exist and must register its transform before us
         self.bed_mesh = self.printer.load_object(config, 'bed_mesh')
         self.toolhead = self.next_transform = self.dc_rail = None
@@ -102,9 +105,30 @@ class DualHeadMesh:
         factor = self.bed_mesh.get_z_factor(pos[2])
         if not factor:
             return 0.
+        self._check_mesh_range(mesh, xy2)
         adj = factor * (mesh.calc_z(xy2[0], xy2[1])
                         - mesh.calc_z(pos[0], pos[1]))
         return max(-self.max_adjust, min(self.max_adjust, adj))
+    # Warn (once per mesh) if head 2 leaves the probed area - typically
+    # an adaptive mesh probed only under the left head.  Outside of the
+    # mesh, calc_z() just repeats the edge values, so dZ would be wrong.
+    def _check_mesh_range(self, mesh, xy2):
+        if self.warned_mesh is mesh:
+            return
+        params = mesh.get_mesh_params()
+        tol = self.mesh_tolerance
+        x, y = xy2
+        if (params['min_x'] - tol <= x <= params['max_x'] + tol
+                and params['min_y'] - tol <= y <= params['max_y'] + tol):
+            return
+        self.warned_mesh = mesh
+        msg = ("dual_head_mesh: WARNING - head 2 at X=%.1f Y=%.1f is outside "
+               "the mesh (X %.1f..%.1f, Y %.1f..%.1f). The correction there "
+               "is not valid - use a full mesh or DUAL_ADAPTIVE_MESH."
+               % (x, y, params['min_x'], params['max_x'],
+                  params['min_y'], params['max_y']))
+        logging.warning(msg)
+        self.gcode.respond_info(msg)
     # Move transform interface
     def get_position(self):
         pos = list(self.next_transform.get_position())
