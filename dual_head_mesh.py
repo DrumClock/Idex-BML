@@ -173,8 +173,10 @@ class DualHeadMesh:
         return {'mode': self.mode, 'gcode_axis': self.axis_id,
                 'current_adjust': self.cur_adjust,
                 'active': head2 is not None,
-                'offset_x': self.offset_x, 'offset_y': self.offset_y}
-    cmd_DUAL_HEAD_MESH_help = "Configure second head mesh compensation"
+                'offset_x': self.offset_x, 'offset_y': self.offset_y,
+                'max_adjust': self.max_adjust}
+    cmd_DUAL_HEAD_MESH_help = ("Configure second head mesh compensation "
+                               "[MODE=] [OFFSET_X=] [OFFSET_Y=] [MAX_ADJUST=]")
     def cmd_DUAL_HEAD_MESH(self, gcmd):
         mode = gcmd.get('MODE', None)
         if mode is not None:
@@ -184,13 +186,16 @@ class DualHeadMesh:
             self.mode = mode
         self.offset_x = gcmd.get_float('OFFSET_X', self.offset_x)
         self.offset_y = gcmd.get_float('OFFSET_Y', self.offset_y)
+        self.max_adjust = gcmd.get_float('MAX_ADJUST', self.max_adjust,
+                                         above=0.)
         st = self.get_status()
         gcmd.respond_info(
             "dual_head_mesh: mode=%s axis=%s active=%s "
-            "current_adjust=%.4f offset=(%.3f, %.3f)\n"
+            "current_adjust=%.4f offset=(%.3f, %.3f) max_adjust=%.2f\n"
             "(new mode takes effect on the next move)"
             % (st['mode'], st['gcode_axis'], st['active'],
-               st['current_adjust'], self.offset_x, self.offset_y))
+               st['current_adjust'], self.offset_x, self.offset_y,
+               self.max_adjust))
 
 def load_config(config):
     return DualHeadMesh(config)
