@@ -95,4 +95,4 @@ Other settings stay as for any Klipper printer (G-code flavor Klipper, relative 
 6. **First-layer test:** print a single-layer square in each corner in COPY mode and compare the first layer of both heads. Compare with `DUAL_HEAD_MESH MODE=OFF` to see the difference.
 7. **Fade check (if `fade_end` is set):** above `fade_end`, `current_adjust` should go to 0.
 
-Files: `dual_head_mesh.py`, `dual_head_mesh_example.cfg` (attached / link).
+
